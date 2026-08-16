@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI Boxing Coach: 2-Player Split-Screen & Solo Sparring</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Teko:wght@500;700&family=Outfit:wght@400;600;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+  
+  <!-- MediaPipe Hands Dependencies -->
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+</head>
+<body>
+  <div class="app-container">
+    <!-- Top HUD Header -->
+    <header class="game-header">
+      <!-- Player 1 (Blue Corner) HUD -->
+      <div class="player-hud-box p1-hud">
+        <div class="player-identity">
+          <span class="corner-badge blue-corner">BLUE CORNER</span>
+          <span class="player-name">PLAYER 1</span>
+        </div>
+        <div class="hp-wrapper">
+          <div class="hp-info">
+            <span class="hp-label">HEALTH</span>
+            <span class="hp-value" id="p1-hp-text">100 / 100</span>
+          </div>
+          <div class="hp-bar-track">
+            <div class="hp-bar-fill p1-bar" id="p1-hp-bar" style="width: 100%;"></div>
+          </div>
+        </div>
+        <div class="player-quick-stats">
+          <div class="mini-stat">
+            <span class="lbl">SCORE</span>
+            <span class="val" id="p1-score">0</span>
+          </div>
+          <div class="mini-stat">
+            <span class="lbl">COMBO</span>
+            <span class="val gold" id="p1-combo">0x</span>
+          </div>
+          <div class="mini-stat">
+            <span class="lbl">SPEED</span>
+            <span class="val cyan" id="p1-speed">0.0 m/s</span>
+          </div>
+          <div class="guard-indicator" id="p1-guard-pill">
+            <span class="icon">🛡️</span>
+            <span class="txt" id="p1-guard-text">GUARD UP</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Center Match Info -->
+      <div class="center-match-info">
+        <div class="match-mode-badge" id="match-mode-badge">2-PLAYER SPLIT-SCREEN PVP</div>
+        <div class="vs-badge">VS</div>
+        <div class="round-timer-box">
+          <span class="timer-label">ROUND TIME</span>
+          <span class="timer-digits" id="round-timer">60s</span>
+        </div>
+      </div>
+
+      <!-- Player 2 (Red Corner) HUD -->
+      <div class="player-hud-box p2-hud" id="p2-hud-container">
+        <div class="player-identity right-align">
+          <span class="player-name" id="p2-name-label">PLAYER 2</span>
+          <span class="corner-badge red-corner">RED CORNER</span>
+        </div>
+        <div class="hp-wrapper">
+          <div class="hp-info right-align">
+            <span class="hp-value" id="p2-hp-text">100 / 100</span>
+            <span class="hp-label">HEALTH</span>
+          </div>
+          <div class="hp-bar-track">
+            <div class="hp-bar-fill p2-bar" id="p2-hp-bar" style="width: 100%;"></div>
+          </div>
+        </div>
+        <div class="player-quick-stats right-align">
+          <div class="guard-indicator" id="p2-guard-pill">
+            <span class="icon">🛡️</span>
+            <span class="txt" id="p2-guard-text">GUARD UP</span>
+          </div>
+          <div class="mini-stat">
+            <span class="lbl">SPEED</span>
+            <span class="val cyan" id="p2-speed">0.0 m/s</span>
+          </div>
+          <div class="mini-stat">
+            <span class="lbl">COMBO</span>
+            <span class="val gold" id="p2-combo">0x</span>
+          </div>
+          <div class="mini-stat">
+            <span class="lbl">SCORE</span>
+            <span class="val" id="p2-score">0</span>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <!-- Main Split-Screen Viewport -->
+    <main class="viewport-wrapper">
+      <!-- Hidden Video Element for MediaPipe input -->
+      <video id="webcam-video" playsinline muted autoplay></video>
+      
+      <!-- Offscreen Canvas for cropping left & right player frames -->
+      <canvas id="crop-canvas-1" style="display: none;"></canvas>
+      <canvas id="crop-canvas-2" style="display: none;"></canvas>
+
+      <!-- Main Game Rendering Canvas -->
+      <canvas id="game-canvas"></canvas>
+
+      <!-- Split Divider Graphic -->
+      <div class="split-divider" id="split-divider">
+        <div class="divider-line"></div>
+        <div class="divider-gem">VS</div>
+      </div>
+
+      <!-- Real-time Feedback Banner -->
+      <div class="feedback-banner" id="feedback-banner">
+        <span id="feedback-main-text"></span>
+        <span id="feedback-sub-text"></span>
+      </div>
+
+      <!-- Guard Warning Overlays for P1 and P2 -->
+      <div class="guard-warning-pane p1-warning" id="p1-guard-warning">
+        <div class="warning-box">
+          <span class="w-icon">⚠️</span>
+          <h3>P1: HANDS TO CHIN!</h3>
+          <p>Guard dropped! You will take full damage!</p>
+        </div>
+      </div>
+      <div class="guard-warning-pane p2-warning" id="p2-guard-warning">
+        <div class="warning-box">
+          <span class="w-icon">⚠️</span>
+          <h3>P2: HANDS TO CHIN!</h3>
+          <p>Guard dropped! You will take full damage!</p>
+        </div>
+      </div>
+
+      <!-- Loading / Camera Init (brief, auto-hidden) -->
+      <div class="overlay-modal" id="loading-modal">
+        <div class="modal-card" style="text-align:center;">
+          <div class="spinner"></div>
+          <h2>STARTING CAMERA…</h2>
+          <p id="loading-msg">Loading hand-tracking AI, please wait…</p>
+        </div>
+      </div>
+
+      <!-- POSITIONING CALIBRATION SCREEN -->
+      <div id="calib-screen" style="display:none; position:absolute; inset:0; z-index:80; background:#000;">
+        <!-- Live webcam mirror for calibration -->
+        <canvas id="calib-canvas" style="position:absolute;inset:0;width:100%;height:100%;"></canvas>
+
+        <!-- Overlay UI -->
+        <div id="calib-overlay" style="
+          position:absolute;inset:0;
+          display:flex; flex-direction:column;
+          align-items:center; justify-content:space-between;
+          padding: 24px 32px;
+          pointer-events:none;">
+
+          <!-- Header -->
+          <div style="text-align:center;">
+            <div style="font-family:'Teko',sans-serif; font-size:2rem; font-weight:700;
+                        color:#fff; letter-spacing:3px; text-shadow:0 2px 12px #000;">
+              🥊 POSITION YOURSELF
+            </div>
+            <div style="font-family:'Outfit',sans-serif; font-size:0.9rem; color:#ccc; margin-top:4px;">
+              Stand so your hands and shoulders are clearly visible
+            </div>
+          </div>
+
+          <!-- Center zone guide -->
+          <div id="calib-zone" style="
+            border: 3px dashed rgba(255,255,255,0.3);
+            border-radius: 16px;
+            width: 70%; max-width: 560px; height: 55%;
+            display:flex; align-items:center; justify-content:center;
+            position:relative;">
+            <!-- Corner arrows inside the zone -->
+            <div style="position:absolute;top:-18px;left:50%;transform:translateX(-50%);
+                        font-size:1.5rem; color:rgba(255,255,255,0.5);">▲ Head here</div>
+            <div style="position:absolute;bottom:-22px;left:50%;transform:translateX(-50%);
+                        font-size:1.5rem; color:rgba(255,255,255,0.5);">▼ Waist here</div>
+            <div id="calib-center-msg" style="
+              font-family:'Teko',sans-serif; font-size:1.6rem;
+              color:#fff; text-align:center; text-shadow:0 2px 8px #000;
+              letter-spacing:2px; padding:12px;">
+              Detecting hands…
+            </div>
+          </div>
+
+          <!-- Directional instruction banner -->
+          <div id="calib-direction" style="
+            background:rgba(0,0,0,0.7); border-radius:12px;
+            padding:14px 32px; text-align:center; min-width:340px; max-width:560px;">
+            <div id="calib-arrow" style="font-size:2.8rem; line-height:1;">→</div>
+            <div id="calib-text" style="
+              font-family:'Outfit',sans-serif; font-size:1rem; font-weight:600;
+              color:#ffb800; margin-top:4px; letter-spacing:1px;">
+              Waiting for camera…
+            </div>
+            <div id="calib-sub" style="font-size:0.8rem; color:#aaa; margin-top:4px;"></div>
+          </div>
+        </div>
+
+        <!-- Ready Button (shown when position is good) -->
+        <button id="calib-ready-btn" style="
+          display:none; position:absolute; bottom:28px; right:32px;
+          pointer-events:all;
+          font-family:'Teko',sans-serif; font-size:1.4rem; font-weight:700;
+          letter-spacing:2px; padding:14px 36px; border:none; border-radius:10px;
+          background:linear-gradient(135deg,#00c853,#00e676); color:#000;
+          cursor:pointer; box-shadow:0 4px 24px rgba(0,200,80,0.5);
+          transition: transform 0.15s, box-shadow 0.15s;">
+          ✅ LOOKS GOOD — SELECT MODE →
+        </button>
+
+        <!-- Skip Button -->
+        <button id="calib-skip-btn" style="
+          position:absolute; bottom:28px; left:32px; pointer-events:all;
+          font-family:'Outfit',sans-serif; font-size:0.85rem;
+          padding:10px 22px; border:1px solid rgba(255,255,255,0.25); border-radius:8px;
+          background:rgba(255,255,255,0.08); color:#aaa; cursor:pointer;">
+          Skip →
+        </button>
+      </div>
+
+      <!-- Mode Selection Modal -->
+      <div class="overlay-modal" id="mode-modal" style="display: none;">
+        <div class="modal-card menu-card">
+          <h1>SELECT GAMEPLAY MODE</h1>
+          <p class="subtitle">Solo AI Coaching or 2-Player Split-Screen Battle</p>
+
+          <div class="mode-grid">
+            <!-- Mode: 2-Player Split-Screen PvP -->
+            <button class="mode-card featured-card" data-mode="multiplayer_pvp">
+              <div class="mode-lvl">MULTIPLAYER</div>
+              <h3>2-PLAYER SPLIT-SCREEN PVP</h3>
+              <p>Spar against a friend! Clean punches send shockwaves. If opponent drops their guard, they take massive damage!</p>
+              <div class="mode-features">
+                <span>⚔️ 1v1 Sparring</span>
+                <span>🛡️ Guard Defense</span>
+                <span>🏆 Knockout Win</span>
+              </div>
+            </button>
+
+            <!-- Mode: 2-Player Co-op Combo Rally -->
+            <button class="mode-card" data-mode="multiplayer_coop">
+              <div class="mode-lvl">MULTIPLAYER</div>
+              <h3>2-PLAYER CO-OP RALLY</h3>
+              <p>Team up with Player 2 to hit synchronized zero-gravity target combos and achieve the ultimate high score!</p>
+              <div class="mode-features">
+                <span>🤝 Dual Teamwork</span>
+                <span>🔥 Shared Combo</span>
+                <span>⏱️ Fast Pace</span>
+              </div>
+            </button>
+
+            <!-- Mode: Solo Beginner Fundamentals -->
+            <button class="mode-card" data-mode="solo_beginner">
+              <div class="mode-lvl">SOLO TRAINING</div>
+              <h3>SOLO: FUNDAMENTALS</h3>
+              <p>Single player practice focusing on 1-2 straight punches (Jab / Cross), elbow extension, and chin return habit.</p>
+              <div class="mode-features">
+                <span>🥊 1-2 Straight</span>
+                <span>🛡️ Guard Drill</span>
+                <span>👤 Full Screen</span>
+              </div>
+            </button>
+
+            <!-- Mode: Solo Anti-Gravity Sparring -->
+            <button class="mode-card" data-mode="solo_advanced">
+              <div class="mode-lvl">SOLO TRAINING</div>
+              <h3>SOLO: ZERO-G SPARRING</h3>
+              <p>Single player advanced training with floating zero-G targets and incoming strikes requiring head slips & dodges.</p>
+              <div class="mode-features">
+                <span>🌌 Anti-Gravity</span>
+                <span>🔄 Head Slips</span>
+                <span>💨 Speed Meter</span>
+              </div>
+            </button>
+          </div>
+
+          <div class="menu-footer">
+            <button class="btn-primary" id="btn-start-game">START BOUT</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Match Results Modal (Tale of the Tape) -->
+      <div class="overlay-modal" id="gameover-modal" style="display: none;">
+        <div class="modal-card result-card">
+          <div class="result-badge" id="match-winner-title">🏆 PLAYER 1 WINS BY KO!</div>
+          <h2 id="match-winner-subtitle">Dominant Form & Guard Discipline</h2>
+
+          <div class="tale-of-tape">
+            <!-- Player 1 Stats -->
+            <div class="tape-col p1-col">
+              <div class="tape-header p1-color">PLAYER 1 (BLUE)</div>
+              <div class="tape-stat"><span class="lbl">FINAL SCORE</span><span class="val" id="res-p1-score">1,240</span></div>
+              <div class="tape-stat"><span class="lbl">PUNCHES LANDED</span><span class="val" id="res-p1-punches">28</span></div>
+              <div class="tape-stat"><span class="lbl">MAX COMBO</span><span class="val" id="res-p1-combo">9x</span></div>
+              <div class="tape-stat"><span class="lbl">PEAK SPEED</span><span class="val" id="res-p1-speed">4.8 m/s</span></div>
+              <div class="tape-stat"><span class="lbl">GUARD DISCIPLINE</span><span class="val" id="res-p1-guard">92%</span></div>
+              <div class="tape-stat"><span class="lbl">DAMAGE DEALT</span><span class="val" id="res-p1-damage">100 HP</span></div>
+            </div>
+
+            <!-- VS Divider -->
+            <div class="tape-vs">VS</div>
+
+            <!-- Player 2 Stats -->
+            <div class="tape-col p2-col">
+              <div class="tape-header p2-color" id="res-p2-name-header">PLAYER 2 (RED)</div>
+              <div class="tape-stat"><span class="lbl">FINAL SCORE</span><span class="val" id="res-p2-score">860</span></div>
+              <div class="tape-stat"><span class="lbl">PUNCHES LANDED</span><span class="val" id="res-p2-punches">19</span></div>
+              <div class="tape-stat"><span class="lbl">MAX COMBO</span><span class="val" id="res-p2-combo">5x</span></div>
+              <div class="tape-stat"><span class="lbl">PEAK SPEED</span><span class="val" id="res-p2-speed">4.1 m/s</span></div>
+              <div class="tape-stat"><span class="lbl">GUARD DISCIPLINE</span><span class="val" id="res-p2-guard">68%</span></div>
+              <div class="tape-stat"><span class="lbl">DAMAGE DEALT</span><span class="val" id="res-p2-damage">45 HP</span></div>
+            </div>
+          </div>
+
+          <div class="result-actions">
+            <button class="btn-secondary" id="btn-change-mode">CHANGE MODE</button>
+            <button class="btn-primary" id="btn-play-again">REMATCH</button>
+          </div>
+        </div>
+      </div>
+    </main>
+
+    <!-- Bottom Controls & Quick Coach Tips -->
+    <footer class="game-footer">
+      <div class="coach-tip" id="coach-tip-text">
+        💡 <strong>MULTI-SPARRING TIP:</strong> When your opponent punches, keep your guard UP to block incoming damage! Attack when their guard drops!
+      </div>
+      <div class="footer-actions">
+        <button class="btn-ctrl" id="btn-toggle-sound" title="Toggle Sound">🔊 SOUND: ON</button>
+        <button class="btn-ctrl" id="btn-recalibrate" title="Recalibrate Guards">🎯 CALIBRATE GUARDS</button>
+        <button class="btn-ctrl" id="btn-pause-menu" title="Change Mode">⚙️ MENU</button>
+      </div>
+    </footer>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
